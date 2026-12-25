@@ -163,7 +163,7 @@ def show_menu() -> int:
             choice = int(console.input(f"  > {t('prompt.choose_mode', n=8)} ").strip())
             if 0 <= choice <= 8:
                 return choice
-        except (ValueError, EOFError):
+        except ValueError:
             pass
         console.print(f"  [red]{t('prompt.invalid_input')}[/red]")
 

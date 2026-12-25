@@ -5,6 +5,7 @@ import select
 import socket
 import time
 from io import StringIO
+from ipaddress import IPv4Address, IPv4Network
 from threading import Event, Thread
 
 from rich.console import Console
@@ -29,6 +30,7 @@ PACKET_LIMIT = 65536
 NETWORK_TIMEOUT = 5
 LOBBY_POLL = 0.1
 NAME_LIMIT = 24
+BENCHMARK_NETWORK = IPv4Network("198.18.0.0/15")
 
 
 def _decode_packet(data):
@@ -110,16 +112,26 @@ class RemoteSeat:
 
 
 def _lan_address():
-    """Find the outbound IPv4 address without sending any packets."""
+    """Find an IPv4 address peers can use, ignoring virtual benchmark addresses."""
+    addresses = []
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         try:
+            # Connecting a UDP socket selects an interface without sending a packet.
             probe.connect(("192.0.2.1", 1))
-            return probe.getsockname()[0]
+            addresses.append(probe.getsockname()[0])
         except OSError:
-            try:
-                return socket.gethostbyname(socket.gethostname())
-            except OSError:
-                return None
+            pass
+
+    try:
+        interfaces = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_STREAM)
+        addresses.extend(info[4][0] for info in interfaces)
+    except OSError:
+        pass
+
+    for address in map(IPv4Address, addresses):
+        if not address.is_loopback and address not in BENCHMARK_NETWORK:
+            return str(address)
+    return None
 
 
 def _ask_number(console, prompt, lower, upper, default=None):

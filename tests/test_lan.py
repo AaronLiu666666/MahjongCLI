@@ -140,3 +140,25 @@ def test_lobby_waits_for_host_and_fills_empty_seats(monkeypatch):
         hosting.result(timeout=5)
 
     assert result.get_nowait() == ([1], ["房主", "牌友", t("ai.name_a")])
+
+
+def test_lan_address_ignores_vpn_benchmark_address(monkeypatch):
+    class Probe:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def connect(self, address):
+            pass
+
+        def getsockname(self):
+            return "198.18.0.1", 12345
+
+    monkeypatch.setattr(lan.socket, "socket", lambda *args: Probe())
+    monkeypatch.setattr(lan.socket, "getaddrinfo", lambda *args: [
+        (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0)),
+        (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("192.168.1.22", 0)),
+    ])
+    assert lan._lan_address() == "192.168.1.22"
