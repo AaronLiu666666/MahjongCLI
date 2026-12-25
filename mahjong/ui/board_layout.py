@@ -418,3 +418,40 @@ def render_game_end(console: Console, players: list):
     console.print(table)
     console.print(f"\n  {t('msg.winner', player=sorted_players[0][0])}")
     console.print()
+
+
+def show_round_result(console, game, result, player_names):
+    """Display the result of a round."""
+    if result.is_draw:
+        if result.draw_type == "exhaustive":
+            tenpai_info = [
+                (player_names[i], i in result.tenpai_players)
+                for i in range(len(player_names))
+            ]
+            render_draw_screen(console, result.draw_type, tenpai_info)
+        else:
+            render_draw_screen(console, result.draw_type)
+    else:
+        # Announcement banners only (no yaku yet — shown after hands)
+        for winner_idx, score_result in result.score_results:
+            winner_name = player_names[winner_idx]
+            loser_name = player_names[result.loser] if result.loser is not None else ""
+            render_win_announcement(console, winner_name,
+                                    score_result.is_tsumo, loser_name)
+
+    # Hands first (god view)
+    render_round_end_hands(
+        console, game.players, player_names,
+        result.winners, result.loser,
+        ron_tile=result.win_tile,
+    )
+
+    # Yaku + point total for each winner
+    if not result.is_draw:
+        for _winner_idx, score_result in result.score_results:
+            render_yaku_summary(console, score_result)
+
+    # Merged score change + post-change score table
+    current_scores = [p.score + result.score_changes[i]
+                      for i, p in enumerate(game.players)]
+    render_score_changes(console, player_names, result.score_changes, current_scores)

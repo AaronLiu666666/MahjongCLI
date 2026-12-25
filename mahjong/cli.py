@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Japanese Riichi Mahjong - Terminal CLI Game
 
-This is the package entry point, invoked by the `riichi` console command.
+This is the package entry point, invoked by the `riichi-s` console command.
 """
 
 import time
@@ -17,9 +17,7 @@ from mahjong.player.greedy_ai import GreedyAI
 from mahjong.player.human import HumanPlayer
 from mahjong.ui.renderer import Renderer
 from mahjong.ui.board_layout import (
-    render_win_announcement, render_yaku_summary, render_draw_screen,
-    render_scores, render_score_changes, render_game_end,
-    render_round_end_hands
+    render_scores, render_game_end, show_round_result,
 )
 from mahjong.engine.game_logger import GameLogger
 from mahjong.engine.time_control import TIME_CONTROL_PRESETS, TimeControl
@@ -156,13 +154,14 @@ def show_menu() -> int:
     console.print(f"    5. {t('mode.spectator')}")
     console.print(f"    6. {t('mode.settings')}  [dim](Settings / 設定)[/dim]")
     console.print(f"    7. {t('mode.replay')}")
+    console.print(f"    8. {t('lan.menu')}")
     console.print(f"    0. {t('mode.quit')}")
     console.print()
 
     while True:
         try:
-            choice = int(console.input(f"  > {t('prompt.choose_mode', n=7)} ").strip())
-            if 0 <= choice <= 7:
+            choice = int(console.input(f"  > {t('prompt.choose_mode', n=8)} ").strip())
+            if 0 <= choice <= 8:
                 return choice
         except (ValueError, EOFError):
             pass
@@ -282,7 +281,7 @@ def play_game(choice: int, time_control: TimeControl, ai_delay: AIDelay):
         logger.end_round(result)
 
         # Show round result
-        _show_round_result(game, result, player_names)
+        show_round_result(console, game, result, player_names)
 
         game.advance_round(result)
         round_count += 1
@@ -298,43 +297,6 @@ def play_game(choice: int, time_control: TimeControl, ai_delay: AIDelay):
     final_scores = {p.name: p.score for p in game.players}
     log_path = logger.save(final_scores)
     console.print(f"  [dim]{t('msg.log_saved', path=log_path)}[/dim]")
-
-
-def _show_round_result(game, result, player_names):
-    """Display the result of a round."""
-    if result.is_draw:
-        if result.draw_type == "exhaustive":
-            tenpai_info = [
-                (player_names[i], i in result.tenpai_players)
-                for i in range(len(player_names))
-            ]
-            render_draw_screen(console, result.draw_type, tenpai_info)
-        else:
-            render_draw_screen(console, result.draw_type)
-    else:
-        # Announcement banners only (no yaku yet — shown after hands)
-        for winner_idx, score_result in result.score_results:
-            winner_name = player_names[winner_idx]
-            loser_name = player_names[result.loser] if result.loser is not None else ""
-            render_win_announcement(console, winner_name,
-                                    score_result.is_tsumo, loser_name)
-
-    # Hands first (god view)
-    render_round_end_hands(
-        console, game.players, player_names,
-        result.winners, result.loser,
-        ron_tile=result.win_tile,
-    )
-
-    # Yaku + point total for each winner
-    if not result.is_draw:
-        for _winner_idx, score_result in result.score_results:
-            render_yaku_summary(console, score_result)
-
-    # Merged score change + post-change score table
-    current_scores = [p.score + result.score_changes[i]
-                      for i, p in enumerate(game.players)]
-    render_score_changes(console, player_names, result.score_changes, current_scores)
 
 
 def main():
@@ -354,6 +316,10 @@ def main():
             elif choice == 7:
                 from mahjong.ui.replay_screen import show_replay_browser
                 show_replay_browser(console)
+                continue
+            elif choice == 8:
+                from mahjong.lan import show_lan_menu
+                show_lan_menu(console, ai_delay)
                 continue
             play_game(choice, time_control, ai_delay)
             console.print()

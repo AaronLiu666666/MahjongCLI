@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "riichi-mahjong-cli"
+name = "riichi-mahjong-cli-s"
 version = "1.2.4"
 description = "Terminal CLI Japanese Riichi Mahjong game"
 readme = "README.md"
@@ -19,7 +19,7 @@ dev = [
 ]
 
 [project.scripts]
-riichi = "mahjong.cli:main"
+riichi-s = "mahjong.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["mahjong*"]

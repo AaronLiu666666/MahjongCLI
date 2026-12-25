@@ -14,7 +14,7 @@ from mahjong.ui.timeout_input import timed_input
 
 def get_player_input(console: Console, game_view, available: AvailableActions,
                      deadline: Optional[float] = None,
-                     base_end: Optional[float] = None) -> Action:
+                     base_end: Optional[float] = None, *, read_line=timed_input) -> Action:
     """Get action from human player via terminal input."""
     player_idx = available.player
     allowed_set = set(tile.id for tile in available.can_discard)
@@ -24,14 +24,16 @@ def get_player_input(console: Console, game_view, available: AvailableActions,
         if not available.can_tsumo and not available.can_ankan and not available.can_kita:
             tile = available.can_discard[0]
             console.print(f"  {t('msg.riichi_tsumogiri')} [bold]{tile_to_display_str(tile)}[/bold]")
-            result = timed_input(f"  > {t('prompt.press_enter')}", deadline, base_end=base_end)
+            result = read_line(f"  > {t('prompt.press_enter')}", deadline, base_end=base_end)
             if result is None:
                 console.print(f"  [yellow]{t('tc.timeout')}[/yellow]")
             return Action(ActionType.DISCARD, player_idx, tile=tile)
 
     # If only discard is available (and nothing else special)
     if not available.has_action and available.can_discard:
-        return _get_discard_input(console, game_view, available, allowed_set, deadline, base_end)
+        return _get_discard_input(
+            console, game_view, available, allowed_set, deadline, base_end, read_line=read_line
+        )
 
     # Show action options
     while True:
@@ -65,7 +67,7 @@ def get_player_input(console: Console, game_view, available: AvailableActions,
         prompt_parts.append(t('prompt.action_skip'))
 
         prompt = "  > " + " | ".join(prompt_parts) + ": "
-        choice = timed_input(prompt, deadline, base_end=base_end)
+        choice = read_line(prompt, deadline, base_end=base_end)
 
         if choice is None:
             console.print(f"  [yellow]{t('tc.timeout')}[/yellow]")
@@ -85,7 +87,7 @@ def get_player_input(console: Console, game_view, available: AvailableActions,
             for i, tile in enumerate(available.riichi_candidates):
                 console.print(f"    {i+1}. {tile_to_display_str(tile)}")
             while True:
-                result = timed_input(f"  > {t('prompt.number')} ", deadline, base_end=base_end)
+                result = read_line(f"  > {t('prompt.number')} ", deadline, base_end=base_end)
                 if result is None:
                     console.print(f"  [yellow]{t('tc.timeout')}[/yellow]")
                     return Action(ActionType.RIICHI, player_idx,
@@ -110,7 +112,7 @@ def get_player_input(console: Console, game_view, available: AvailableActions,
                 tiles_str = " ".join(tile_to_display_str(tile) for tile in meld.tiles)
                 console.print(f"    {i+1}. {tiles_str}")
             while True:
-                result = timed_input(f"  > {t('prompt.number')} ", deadline, base_end=base_end)
+                result = read_line(f"  > {t('prompt.number')} ", deadline, base_end=base_end)
                 if result is None:
                     console.print(f"  [yellow]{t('tc.timeout')}[/yellow]")
                     return Action(ActionType.CHI, player_idx,
@@ -143,7 +145,9 @@ def get_player_input(console: Console, game_view, available: AvailableActions,
 
         if choice == 's':
             if available.can_discard:
-                return _get_discard_input(console, game_view, available, allowed_set, deadline, base_end)
+                return _get_discard_input(
+                    console, game_view, available, allowed_set, deadline, base_end, read_line=read_line
+                )
             return Action(ActionType.SKIP, player_idx)
 
         # Try as number for discard
@@ -174,14 +178,14 @@ def _default_action(available: AvailableActions, player_idx: int) -> Action:
 
 def _get_discard_input(console: Console, game_view, available: AvailableActions,
                        allowed_set: set, deadline: Optional[float] = None,
-                       base_end: Optional[float] = None) -> Action:
+                       base_end: Optional[float] = None, *, read_line=timed_input) -> Action:
     """Get discard tile selection, validating against allowed tiles."""
     tiles = _get_sorted_display_tiles(game_view)
     n = len(tiles)
 
     prompt = f"  > {t('prompt.choose_discard', n=n)} "
     while True:
-        choice = timed_input(prompt, deadline, base_end=base_end)
+        choice = read_line(prompt, deadline, base_end=base_end)
         if choice is None:
             console.print(f"  [yellow]{t('tc.timeout')}[/yellow]")
             # Default: discard last tile (draw tile)

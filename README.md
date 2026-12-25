@@ -2,13 +2,11 @@
 
 A fully-featured Japanese Riichi Mahjong terminal CLI game supporting 4-player (yonma) and 3-player (sanma) modes, with multilingual interface (Chinese/Japanese/English), built with Python + Rich.
 
-[![PyPI](https://img.shields.io/pypi/v/riichi-mahjong-cli)](https://pypi.org/project/riichi-mahjong-cli/)
-[![PyPI Downloads](https://static.pepy.tech/personalized-badge/riichi-mahjong-cli?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/riichi-mahjong-cli)
 [![GitHub](https://img.shields.io/badge/GitHub-YarrowRen%2FMahjongCLI-181717?logo=github)](https://github.com/YarrowRen/MahjongCLI)
 [![MahjongCLI DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/YarrowRen/MahjongCLI)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-[中文文档](https://github.com/YarrowRen/MahjongCLI/blob/master/README-CN.md)
+[中文文档](README-CN.md)
 
 ## Preview
 
@@ -33,20 +31,16 @@ A fully-featured Japanese Riichi Mahjong terminal CLI game supporting 4-player (
 
 ## Install
 
-```bash
-pipx install riichi-mahjong-cli
-```
-
-Or with pip:
+Install from GitHub in an isolated environment.
 
 ```bash
-pip install riichi-mahjong-cli
+uv tool install 'git+https://github.com/AaronLiu666666/MahjongCLI.git@master'
 ```
 
 ## Quick Start
 
 ```bash
-riichi
+riichi-s
 ```
 
 Or run from source:
@@ -56,6 +50,16 @@ python main.py
 ```
 
 The game starts in Chinese by default. Language, time control, and AI speed can be changed in **Settings** (main menu option 6). **Replay** (option 7) lets you review any finished game step by step.
+
+### LAN multiplayer
+
+Run the same version of the game on each computer on the local network.
+
+1. The host picks **8. LAN multiplayer → 1. Host room**, selects the rules and enters the total number of human players, including the host. For a four-player match with two humans, enter `2` and AI will fill the other two seats. Press Enter to use port `8765`.
+2. Friends pick **8. LAN multiplayer → 2. Join room** and enter the host's LAN IPv4 address and port. The match starts when all expected players have joined.
+3. The usual controls apply. The host presses Enter to continue after each hand. The host's computer saves the replay.
+
+LAN matches use the host's display language and have unlimited turn time. AI takes over a disconnected guest's seat. When the host leaves, the room closes. If friends can't connect, check that everyone is on the same LAN and that the host's firewall allows the chosen TCP port.
 
 ### Run Tests
 
@@ -93,7 +97,7 @@ pytest tests/
 game/
 ├── main.py                     # Entry point (backward compatible)
 ├── mahjong/
-│   ├── cli.py                  # CLI entry point (riichi command)
+│   ├── cli.py                  # CLI entry point (riichi-s command)
 │   ├── core/                   # Core data models
 │   │   ├── tile.py             # Tile definitions (136/34 dual encoding, red dora)
 │   │   ├── meld.py             # Meld data structures

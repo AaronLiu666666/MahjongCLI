@@ -2,13 +2,11 @@
 
 一款功能完整的日本立直麻将终端CLI游戏，支持四人麻（yonma）和三人麻（sanma），多语言界面（中/日/英），使用 Python + Rich 库实现终端渲染。
 
-[![PyPI](https://img.shields.io/pypi/v/riichi-mahjong-cli)](https://pypi.org/project/riichi-mahjong-cli/)
-[![PyPI Downloads](https://static.pepy.tech/personalized-badge/riichi-mahjong-cli?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/riichi-mahjong-cli)
 [![GitHub](https://img.shields.io/badge/GitHub-YarrowRen%2FMahjongCLI-181717?logo=github)](https://github.com/YarrowRen/MahjongCLI)
 [![MahjongCLI DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/YarrowRen/MahjongCLI)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-[English README](https://github.com/YarrowRen/MahjongCLI/blob/master/README.md)
+[English README](README.md)
 
 ## 预览
 
@@ -32,20 +30,16 @@
 
 ## 安装
 
-```bash
-pipx install riichi-mahjong-cli
-```
-
-或使用 pip：
+从 GitHub 安装到独立环境。
 
 ```bash
-pip install riichi-mahjong-cli
+uv tool install 'git+https://github.com/AaronLiu666666/MahjongCLI.git@master'
 ```
 
 ## 快速开始
 
 ```bash
-riichi
+riichi-s
 ```
 
 或从源码运行：
@@ -55,6 +49,16 @@ python main.py
 ```
 
 游戏默认中文启动，语言、时间控制与 AI 速度均可在主菜单**设置**（选项 6）中修改；**历史回放**（选项 7）可逐步查看任意已完成对局。
+
+### 局域网联机
+
+所有玩家在同一个局域网内运行同一版本的游戏。
+
+1. **房主**在主菜单选择 **8. 局域网联机 → 1. 创建房间**，选择三麻或四麻、东风或半庄，再输入真人总人数（含房主）。例如两个人玩四麻就填 `2`，余下两席由 AI 补齐。端口直接回车使用 `8765`。
+2. **好友**选择 **8. 局域网联机 → 2. 加入房间**，输入房主的局域网 IPv4 地址和端口。真人到齐后自动开局。
+3. 出牌、吃碰杠和立直沿用原来的按键。每局结算后由房主按回车继续，完整牌谱保存在房主电脑上。
+
+联机对局使用房主的界面语言，操作不限时。好友断开后由 AI 接手该座位，房主退出会关闭房间。若连不上，请确认两台电脑在同一局域网，并让房主的防火墙允许游戏使用所选 TCP 端口。
 
 ### 运行测试
 
@@ -92,7 +96,7 @@ pytest tests/
 game/
 ├── main.py                     # 入口文件（兼容直接运行）
 ├── mahjong/
-│   ├── cli.py                  # CLI入口（riichi 命令）
+│   ├── cli.py                  # CLI入口（riichi-s 命令）
 │   ├── core/                   # 核心数据模型
 │   │   ├── tile.py             # 牌定义（136/34双编码，赤宝牌）
 │   │   ├── meld.py             # 副露数据结构
