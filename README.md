@@ -55,8 +55,8 @@ The game starts in Chinese by default. Language, time control, and AI speed can 
 
 Run the same version of the game on each computer on the local network.
 
-1. The host picks **8. LAN multiplayer → 1. Host room**, selects the rules and enters the total number of human players, including the host. For a four-player match with two humans, enter `2` and AI will fill the other two seats. Press Enter to use port `8765`.
-2. Friends pick **8. LAN multiplayer → 2. Join room** and enter the host's LAN IPv4 address and port. The match starts when all expected players have joined.
+1. The host selects **8. LAN multiplayer → 1. Host room**, chooses the rules (Enter for 4-player East), enters a name, and shares the room address.
+2. Friends select **8. LAN multiplayer → 2. Join room** and enter the room address and a name. The host presses Enter when ready, and AI fills the open seats. An IP without a port uses `8765`.
 3. The usual controls apply. The host presses Enter to continue after each hand. The host's computer saves the replay.
 
 LAN matches use the host's display language and have unlimited turn time. AI takes over a disconnected guest's seat. When the host leaves, the room closes. If friends can't connect, check that everyone is on the same LAN and that the host's firewall allows the chosen TCP port.

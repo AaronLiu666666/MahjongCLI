@@ -1,10 +1,11 @@
 """Host-authoritative terminal multiplayer over IPv4 TCP."""
 
 import json
+import select
 import socket
 import time
-from contextlib import ExitStack
 from io import StringIO
+from threading import Event, Thread
 
 from rich.console import Console
 from rich.text import Text
@@ -23,9 +24,23 @@ from mahjong.ui.labels import round_label
 from mahjong.ui.renderer import Renderer
 
 DEFAULT_PORT = 8765
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 PACKET_LIMIT = 65536
 NETWORK_TIMEOUT = 5
+LOBBY_POLL = 0.1
+NAME_LIMIT = 24
+
+
+def _decode_packet(data):
+    if not data.endswith(b"\n"):
+        raise ConnectionError("Incomplete or oversized LAN packet")
+    try:
+        packet = json.loads(data)
+    except (ValueError, RecursionError) as exc:
+        raise ConnectionError("Invalid LAN packet") from exc
+    if not isinstance(packet, dict) or not isinstance(packet.get("kind"), str):
+        raise ConnectionError("Invalid LAN packet")
+    return packet
 
 
 class Connection:
@@ -60,15 +75,7 @@ class Connection:
         data = self.reader.readline(PACKET_LIMIT)
         if not data:
             raise ConnectionError(t("lan.host_closed"))
-        if not data.endswith(b"\n"):
-            raise ConnectionError("Incomplete or oversized LAN packet")
-        try:
-            packet = json.loads(data)
-        except (ValueError, RecursionError) as exc:
-            raise ConnectionError("Invalid LAN packet") from exc
-        if not isinstance(packet, dict) or not isinstance(packet.get("kind"), str):
-            raise ConnectionError("Invalid LAN packet")
-        return packet
+        return _decode_packet(data)
 
 
 class RemoteSeat:
@@ -129,6 +136,34 @@ def _ask_number(console, prompt, lower, upper, default=None):
         console.print(f"  [red]{t('prompt.invalid_input')}[/red]")
 
 
+def _valid_name(name):
+    return (isinstance(name, str) and len(name) <= NAME_LIMIT
+            and (not name or name.isprintable()) and not any(c in name for c in "[]\\"))
+
+
+def _ask_name(console):
+    while True:
+        name = console.input(f"  > {t('lan.name')} ").strip()
+        if _valid_name(name):
+            return name
+        console.print(f"  [red]{t('lan.invalid_name', limit=NAME_LIMIT)}[/red]")
+
+
+def _ask_endpoint(console):
+    while True:
+        endpoint = console.input(f"  > {t('lan.address')} ").strip()
+        if not endpoint:
+            return None
+        address, separator, port_text = endpoint.partition(":")
+        if not separator:
+            return address, DEFAULT_PORT
+        if address and port_text.isdecimal() and len(port_text) <= 5:
+            port = int(port_text)
+            if 1 <= port <= 65535:
+                return address, port
+        console.print(f"  [red]{t('prompt.invalid_input')}[/red]")
+
+
 def show_lan_menu(console, ai_delay):
     console.print(f"\n    1. {t('lan.host')}\n    2. {t('lan.join')}\n    0. {t('settings.back')}")
     try:
@@ -136,62 +171,138 @@ def show_lan_menu(console, ai_delay):
         if choice == 1:
             for mode, key in enumerate(("4p", "4p_tonpuu", "3p", "3p_tonpuu"), 1):
                 console.print(f"    {mode}. {t(f'mode.{key}')}")
-            mode = _ask_number(console, t("prompt.choose_mode", n=4), 1, 4)
+            mode = _ask_number(console, t("lan.mode"), 1, 4, default=2)
             config = GameConfig(is_sanma=mode in (3, 4), is_tonpuu=mode in (2, 4))
-            count = _ask_number(console, t("lan.humans", max=config.num_players),
-                                2, config.num_players)
-            port = _ask_number(console, t("lan.port", port=DEFAULT_PORT), 1, 65535,
-                               default=DEFAULT_PORT)
-            host_room(console, config, count, port, ai_delay)
+            host_room(console, config, _ask_name(console), DEFAULT_PORT, ai_delay)
         elif choice == 2:
-            address = console.input(f"  > {t('lan.address')} ").strip()
-            if address:
-                port = _ask_number(console, t("lan.port", port=DEFAULT_PORT), 1, 65535,
-                                   default=DEFAULT_PORT)
-                join_room(console, address, port)
+            endpoint = _ask_endpoint(console)
+            if endpoint:
+                join_room(console, *endpoint, _ask_name(console))
     except (KeyboardInterrupt, EOFError):
         console.print(f"\n  {t('lan.left')}")
     except OSError as exc:
         console.print(f"  {t('lan.network_error', error=exc)}", markup=False)
 
 
-def host_room(console, config, count, port, ai_delay):
-    event_bus = EventBus()
-    guests = {}
-    with ExitStack() as connections:
+def _read_hello(sock, stopped):
+    """Read the first packet while allowing the host to start immediately."""
+    deadline = time.monotonic() + NETWORK_TIMEOUT
+    data = bytearray()
+    while not stopped.is_set() and time.monotonic() < deadline:
+        if not select.select([sock], [], [], LOBBY_POLL)[0]:
+            continue
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        data.extend(chunk)
+        if len(data) > 4096:
+            break
+        if b"\n" in chunk:
+            return _decode_packet(data)
+    raise ConnectionError("Incomplete LAN handshake")
+
+
+def _available_name(name, taken):
+    candidate = name
+    suffix = 2
+    while candidate in taken:
+        candidate = f"{name} ({suffix})"
+        suffix += 1
+    return candidate
+
+
+def _show_lobby(console, players, capacity):
+    console.print(f"\n  {t('lan.lobby', joined=len(players), total=capacity, players=', '.join(players))}",
+                  markup=False)
+    console.print(f"  {t('lan.start')}")
+
+
+def _accept_guests(listener, console, stopped, waiting, host_name, capacity, ai_names):
+    # The lobby thread owns the waiting list until the host starts the match.
+    while not stopped.is_set():
+        peers = {connection.sock: connection for connection in waiting}
+        readable, _, _ = select.select([listener, *peers], [], [], LOBBY_POLL)
+        updated = False
+        for sock in readable:
+            if sock is not listener:
+                # Guests only send input after the match starts. A readable lobby
+                # socket has either closed or sent unexpected data.
+                connection = peers[sock]
+                waiting.pop(connection)
+                connection.close()
+                updated = True
+
+        if listener in readable and not stopped.is_set():
+            sock, _ = listener.accept()
+            connection = Connection(sock)
+            try:
+                hello = _read_hello(sock, stopped)
+                width = hello.get("width")
+                name = hello.get("name")
+                if (hello["kind"] != "hello" or hello.get("version") != PROTOCOL_VERSION
+                        or type(width) is not int or not 20 <= width <= 250 or not _valid_name(name)):
+                    connection.send("end", text=t("lan.incompatible"))
+                elif len(waiting) >= capacity - 1:
+                    connection.send("end", text=t("lan.full"))
+                elif not stopped.is_set():
+                    name = name.strip() or t("label.player_n", n=len(waiting) + 2)
+                    taken = [host_name, *ai_names, *(name for name, _ in waiting.values())]
+                    name = _available_name(name, taken)
+                    connection.send("joined", text=t("lan.joined", name=name))
+                    waiting[connection] = (name, width)
+                    updated = True
+            except OSError:
+                pass
+            finally:
+                if connection not in waiting:
+                    connection.close()
+
+        if updated and not stopped.is_set():
+            players = [host_name, *(name for name, _ in waiting.values())]
+            _show_lobby(console, players, capacity)
+
+
+def host_room(console, config, name, port, ai_delay):
+    bus = EventBus()
+    ai_names = [t("ai.name_a"), t("ai.name_b"), t("ai.name_c")]
+    host_name = _available_name(name or t("label.player_n", n=1), ai_names)
+    waiting = {}
+    stopped = Event()
+    try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind(("0.0.0.0", port))
             listener.listen()
             address = _lan_address() or t("lan.local_ip")
             console.print(f"  {t('lan.share', address=address, port=listener.getsockname()[1])}")
-            while len(guests) < count - 1:
-                console.print(f"  {t('lan.lobby', joined=1 + len(guests), total=count)}")
-                sock, _ = listener.accept()
-                with ExitStack() as pending:
-                    connection = pending.enter_context(Connection(sock))
-                    try:
-                        sock.settimeout(NETWORK_TIMEOUT)
-                        hello = connection.receive()
-                        width = hello.get("width")
-                        if (hello["kind"] != "hello" or hello.get("version") != PROTOCOL_VERSION
-                                or type(width) is not int or not 20 <= width <= 250):
-                            connection.send("end", text=t("lan.incompatible"))
-                            continue
-                        seat = 1 + len(guests)
-                        connection.send("joined", text=t("lan.joined", seat=seat + 1))
-                        sock.settimeout(None)
-                    except OSError:
-                        continue
-                    guests[seat] = RemoteSeat(connection, width, event_bus, seat)
-                    connections.enter_context(pending.pop_all())
+            _show_lobby(console, [host_name], config.num_players)
+            lobby = Thread(target=_accept_guests,
+                           args=(listener, console, stopped, waiting, host_name,
+                                 config.num_players, ai_names))
+            lobby.start()
+            try:
+                while console.input().strip():
+                    console.print(f"  {t('lan.start')}")
+            finally:
+                stopped.set()
+                lobby.join()
 
-        _play_match(console, config, event_bus, guests, ai_delay)
+        names = [host_name]
+        guests = {}
+        for seat, (connection, (guest_name, width)) in enumerate(waiting.items(), start=1):
+            names.append(guest_name)
+            guests[seat] = RemoteSeat(connection, width, bus, seat)
+        names.extend(ai_names[:config.num_players - len(names)])
+        _play_match(console, config, bus, guests, names, ai_delay)
+    finally:
+        for connection in waiting:
+            connection.close()
 
 
-def join_room(console, address, port):
+def join_room(console, address, port, name):
     with Connection(socket.create_connection((address, port), NETWORK_TIMEOUT)) as connection:
-        connection.send("hello", version=PROTOCOL_VERSION, width=min(250, max(20, console.width)))
+        connection.send("hello", version=PROTOCOL_VERSION,
+                        width=min(250, max(20, console.width)), name=name)
         packet = connection.receive()
         if packet["kind"] == "joined" and isinstance(packet.get("text"), str):
             console.print(packet["text"], markup=False)
@@ -219,10 +330,7 @@ def join_room(console, address, port):
             console.print(packet["text"], markup=False)
 
 
-def _play_match(console, config, bus, guests, ai_delay):
-    names = [t("label.player_n", n=seat + 1) for seat in range(len(guests) + 1)]
-    ai_names = [t("ai.name_a"), t("ai.name_b"), t("ai.name_c")]
-    names.extend(ai_names[:config.num_players - len(names)])
+def _play_match(console, config, bus, guests, names, ai_delay):
     bots = [GreedyAI(name) for name in names]
     renderer = Renderer(console, bus)
     host = HumanPlayer(names[0], console, renderer)
