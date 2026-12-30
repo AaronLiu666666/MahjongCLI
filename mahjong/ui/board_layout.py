@@ -63,7 +63,7 @@ def _render_all_players(console: Console, game_view: GameView):
     entries.append({
         'wind': game_view.my_wind,
         'is_self': True,
-        'name': t('label.you'),
+        'name': game_view.my_name or t('label.you'),
         'score': game_view.my_score,
         'is_dealer': game_view.is_dealer,
         'is_riichi': hand.is_riichi,
@@ -107,7 +107,10 @@ def _render_player_row(console: Console, entry: dict):
                  if entry.get('kita_count', 0) > 0 else "")
 
     if entry['is_self']:
-        name_display = f"[bold cyan]{t('label.you')}[/bold cyan]"
+        name = entry['name']
+        if name != t('label.you'):
+            name = f"{name} ({t('label.you')})"
+        name_display = f"[bold cyan]{name}[/bold cyan]"
     else:
         name_display = entry['name']
 

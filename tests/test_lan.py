@@ -128,6 +128,8 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
             inputs.put("")
             frame = first.until("output", lambda packet: packet["clear"])
             board = Text.from_ansi(frame["text"]).plain
+            assert f"牌友 ({t('label.you')})" in board
+            assert f"房主 ({t('label.you')})" not in board
             assert f"[{tiles['guest'].name}]" in board
             assert f"[{tiles['host'].name}]" not in board
             prompt = first.until("prompt")
@@ -148,6 +150,8 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
             assert resumed.until("joined")["text"] == t("lan.resumed", name="牌友")
             restored = resumed.until("output", lambda packet: packet["clear"])
             board = Text.from_ansi(restored["text"]).plain
+            assert f"牌友 ({t('label.you')})" in board
+            assert f"房主 ({t('label.you')})" not in board
             assert f"[{tiles['guest'].name}]" in board
             assert f"[{tiles['host'].name}]" not in board
 
@@ -162,6 +166,7 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
             if not host.done():
                 inputs.put("1")
     assert t("lan.takeover", player="牌友") in console.file.getvalue()
+    assert f"房主 ({t('label.you')})" in console.file.getvalue()
 
 
 def test_lan_address_ignores_vpn_benchmark_address(monkeypatch):

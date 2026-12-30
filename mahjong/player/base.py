@@ -59,6 +59,7 @@ class GameView:
     # Turn info
     last_discard: Optional[Tile] = None
     last_discard_player: Optional[int] = None
+    my_name: str = ""
 
 
 class Player(ABC):
@@ -120,6 +121,7 @@ def build_game_view(
 
     return GameView(
         my_hand=me.hand,
+        my_name=me.name,
         my_seat=player_idx,
         my_wind=me.seat_wind,
         my_score=me.score,
