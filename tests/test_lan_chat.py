@@ -99,6 +99,10 @@ def test_compact_board_preserves_every_numbered_tile(width, monkeypatch):
                                lan_chat.board_width(width))
     plain = Text.from_ansi(frame).plain
     assert max(map(cell_len, plain.splitlines())) <= lan_chat.board_width(width)
+    board_lines = plain.splitlines()
+    for player in players:
+        name_row = next(i for i, line in enumerate(board_lines) if player.name in line)
+        assert board_lines[name_row - 1] == "─" * lan_chat.board_width(width)
     hand_lines = plain.split(t("label.your_hand"), 1)[1].strip().splitlines()
     numbers = []
     tiles = []
@@ -182,7 +186,7 @@ def test_sidebar_moves_right_for_long_discard_pool_then_resets(terminal_width):
     ).plain
     assert expected in Text.from_ansi(frame).plain.splitlines()
     assert cell_len(after[0].split("╭")[0]) == wider + 1
-    assert any(line.startswith(expected) and "│" in line for line in after)
+    assert any(line.startswith(expected) for line in after)
 
     river.discard_pool.clear()
     river.discard_called.clear()

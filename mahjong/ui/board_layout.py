@@ -63,7 +63,7 @@ def render_board(console: Console, game_view: GameView, *, compact: bool = False
     _render_all_players(console, game_view, compact=compact)
 
     # Separator
-    console.print("─" * (min(60, console.width) if compact else 60), style="dim")
+    console.print("─" * (console.width if compact else 60), style="dim")
 
     # Player's hand tiles
     _render_player_hand(console, game_view, compact=compact)
@@ -110,6 +110,8 @@ def _render_all_players(console: Console, game_view: GameView, *, compact: bool 
     entries.sort(key=lambda e: e['wind'].value)
 
     for e in entries:
+        if compact:
+            console.print("─" * console.width, style="dim")
         _render_player_row(console, e, compact=compact)
 
 
