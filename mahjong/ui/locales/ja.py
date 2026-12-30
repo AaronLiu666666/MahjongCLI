@@ -269,6 +269,8 @@ TRANSLATIONS = {
     "lan.retry": "接続が切れました。再接続中（{n}/3）…",
     "lan.chat_help": "/文 チャット・/数字 定型文",
     "lan.chat_title": "チャット",
+    "lan.chat_compact_help": "/文 ・ /数字",
+    "lan.quick_title": "定型文",
     "lan.quick_settings": "定型文設定",
     "lan.quick_unset": "未設定",
     "lan.quick_select": "1〜9 で編集、0 で戻る。",

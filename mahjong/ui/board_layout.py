@@ -18,7 +18,7 @@ from mahjong.ui.labels import wind_display, rank_display
 from mahjong.rules.scoring import ScoreResult
 
 
-def _render_melds_line(console: Console, melds):
+def _render_melds_line(console: Console, melds, *, compact: bool = False):
     """Render one line of melds ('副露: ...'), or nothing if no melds."""
     if not melds:
         return
@@ -26,35 +26,38 @@ def _render_melds_line(console: Console, melds):
     for i, meld in enumerate(melds):
         if i > 0:
             meld_text.append(" | ")
-        meld_text.append_text(tiles_to_rich_text(list(meld.tiles)))
+        meld_text.append_text(tiles_to_rich_text(list(meld.tiles), compact=compact))
     console.print(meld_text)
 
 
-def render_board(console: Console, game_view: GameView):
+def render_board(console: Console, game_view: GameView, *, compact: bool = False):
     """Render the full board state."""
     console.clear()
 
     # Header: round info
-    dora_text = tiles_to_rich_text(game_view.dora_indicators)
+    dora_text = tiles_to_rich_text(game_view.dora_indicators, compact=compact)
     header = Text()
     header.append(f"  {game_view.round_label}  {t('label.round_wind')}:{wind_display(game_view.round_wind)}  {t('label.dora')}: ")
     header.append_text(dora_text)
     header.append(f"\n  {t('label.remaining', n=game_view.remaining_tiles)}")
     header.append(f"  {t('label.riichi_sticks', n=game_view.riichi_sticks)}")
 
-    console.print(Panel(header, title=f"[bold]{t('label.game_title')}[/bold]", border_style="cyan"))
+    if compact:
+        console.print(header, style="cyan")
+    else:
+        console.print(Panel(header, title=f"[bold]{t('label.game_title')}[/bold]", border_style="cyan"))
 
     # Build all-player list sorted by seat wind (東→南→西→北 = turn order)
-    _render_all_players(console, game_view)
+    _render_all_players(console, game_view, compact=compact)
 
     # Separator
-    console.print("─" * 60, style="dim")
+    console.print("─" * (min(60, console.width) if compact else 60), style="dim")
 
     # Player's hand tiles
-    _render_player_hand(console, game_view)
+    _render_player_hand(console, game_view, compact=compact)
 
 
-def _render_all_players(console: Console, game_view: GameView):
+def _render_all_players(console: Console, game_view: GameView, *, compact: bool = False):
     """Render all players' info and discard pools in turn order."""
     entries = []
 
@@ -95,10 +98,10 @@ def _render_all_players(console: Console, game_view: GameView):
     entries.sort(key=lambda e: e['wind'].value)
 
     for e in entries:
-        _render_player_row(console, e)
+        _render_player_row(console, e, compact=compact)
 
 
-def _render_player_row(console: Console, entry: dict):
+def _render_player_row(console: Console, entry: dict, *, compact: bool = False):
     """Render one player's header + melds + discard pool."""
     wind_str = wind_display(entry['wind'])
     dealer_mark = f" ({t('label.dealer_mark')})" if entry['is_dealer'] else ""
@@ -120,7 +123,7 @@ def _render_player_row(console: Console, entry: dict):
         f"{entry['score']}{pts}{riichi_mark}{kita_mark}"
     )
 
-    _render_melds_line(console, entry['melds'])
+    _render_melds_line(console, entry['melds'], compact=compact)
 
     # Discard pool
     if entry['discard_pool']:
@@ -130,15 +133,17 @@ def _render_player_row(console: Console, entry: dict):
             entry['discard_called'],
             entry['riichi_discard_index'],
             highlight_last=entry.get('highlight_last', False),
+            compact=compact,
         ))
         console.print(discard_text)
     else:
         console.print(f"  {t('label.discards')} ", style="dim")
 
-    console.print()
+    if not compact:
+        console.print()
 
 
-def _render_player_hand(console: Console, game_view: GameView):
+def _render_player_hand(console: Console, game_view: GameView, *, compact: bool = False):
     """Render the player's own hand tiles (cards only, no info header)."""
     hand = game_view.my_hand
 
@@ -161,6 +166,11 @@ def _render_player_hand(console: Console, game_view: GameView):
             continue
         display_tiles.append(tile)
     display_tiles.sort()
+
+    if compact:
+        _render_compact_hand(console, display_tiles, draw_tile)
+        _render_melds_line(console, hand.melds, compact=True)
+        return
 
     # Calculate per-tile column width: each tile displays as "[XX]" or "[X]"
     COL_WIDTH = 5
@@ -215,6 +225,37 @@ def _render_player_hand(console: Console, game_view: GameView):
     _render_melds_line(console, hand.melds)
 
     console.print()
+
+
+def _render_compact_hand(console: Console, tiles, draw_tile):
+    """Align the numbered choices in compact rows, including the drawn tile."""
+    display = [
+        tile_to_rich_text(tile, compact=True)
+        for tile in tiles
+    ]
+    if draw_tile:
+        display.append(tile_to_rich_text(draw_tile, highlight=True, compact=True))
+
+    numbers = Text("  ")
+    hand = Text("  ")
+    for index, tile in enumerate(display, 1):
+        cell_width = max(3, tile.cell_len + 1)
+        gap = " " if (draw_tile and index == len(display) and hand.cell_len > 2
+                       and hand.cell_len + cell_width + 1 <= console.width) else ""
+        if hand.cell_len + len(gap) + cell_width > console.width and hand.cell_len > 2:
+            console.print(numbers)
+            console.print(hand)
+            numbers = Text("  ")
+            hand = Text("  ")
+            gap = ""
+        numbers.append(gap + str(index).ljust(cell_width), style="dim")
+        hand.append(gap)
+        hand.append_text(tile)
+        hand.append(" " * (cell_width - tile.cell_len))
+
+    if display:
+        console.print(numbers)
+        console.print(hand)
 
 
 def render_action_prompt(console: Console, available):

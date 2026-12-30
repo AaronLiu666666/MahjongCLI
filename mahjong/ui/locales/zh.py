@@ -269,6 +269,8 @@ TRANSLATIONS = {
     "lan.retry": "连接中断，正在重连（{n}/3）…",
     "lan.chat_help": "/文字 聊天 · /数字 快捷语",
     "lan.chat_title": "聊天",
+    "lan.chat_compact_help": "/文字 · /数字",
+    "lan.quick_title": "快捷语",
     "lan.quick_settings": "自定义快捷语",
     "lan.quick_unset": "未设置",
     "lan.quick_select": "输入编号 1–9 编辑，0 返回。",

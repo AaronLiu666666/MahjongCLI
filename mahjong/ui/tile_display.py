@@ -50,7 +50,7 @@ def _tile_display_width(name: str) -> int:
     return w
 
 
-def tile_to_rich_text(tile: Tile, highlight: bool = False) -> Text:
+def tile_to_rich_text(tile: Tile, highlight: bool = False, *, compact: bool = False) -> Text:
     """Convert a tile to a Rich Text object with appropriate colors."""
     names = get_tile_short_names()
     if tile.is_red:
@@ -62,7 +62,7 @@ def tile_to_rich_text(tile: Tile, highlight: bool = False) -> Text:
         color = SUIT_COLORS[tile.suit]
         style = f"bold {color} on white" if highlight else f"bold {color}"
 
-    return Text(f"[{name}]", style=style)
+    return Text(name if compact else f"[{name}]", style=style)
 
 
 def tile_to_simple_str(tile: Tile) -> str:
@@ -82,19 +82,19 @@ def tile_to_display_str(tile: Tile) -> str:
     return names[tile.index34]
 
 
-def tiles_to_rich_text(tiles: list, separator: str = " ") -> Text:
+def tiles_to_rich_text(tiles: list, separator: str = " ", *, compact: bool = False) -> Text:
     """Convert a list of tiles to Rich Text."""
     result = Text()
     for i, tile in enumerate(tiles):
         if i > 0:
             result.append(separator)
-        result.append_text(tile_to_rich_text(tile))
+        result.append_text(tile_to_rich_text(tile, compact=compact))
     return result
 
 
 def format_discard_pool(tiles: list, called: list = None,
                         riichi_index: int = -1,
-                        highlight_last: bool = False) -> Text:
+                        highlight_last: bool = False, *, compact: bool = False) -> Text:
     """Format a discard pool with called tiles marked."""
     result = Text()
     last_idx = len(tiles) - 1
@@ -102,7 +102,7 @@ def format_discard_pool(tiles: list, called: list = None,
         if i > 0:
             result.append(" ")
         is_target = highlight_last and i == last_idx
-        t = tile_to_rich_text(tile, highlight=is_target)
+        t = tile_to_rich_text(tile, highlight=is_target, compact=compact)
         if called and i < len(called) and called[i]:
             t.stylize("dim")
         if i == riichi_index:

@@ -130,8 +130,9 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
             board = Text.from_ansi(frame["text"]).plain
             assert f"牌友 ({t('label.you')})" in board
             assert f"房主 ({t('label.you')})" not in board
-            assert f"[{tiles['guest'].name}]" in board
-            assert f"[{tiles['host'].name}]" not in board
+            hand = board.split(t("label.your_hand"), 1)[1]
+            assert tiles["guest"].name in hand.split()
+            assert tiles["host"].name not in hand.split()
             prompt = first.until("prompt")
             first.send("input", text="99", id=prompt["id"])
             assert t("prompt.invalid_input") in first.until("output")["text"]
@@ -152,8 +153,9 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
             board = Text.from_ansi(restored["text"]).plain
             assert f"牌友 ({t('label.you')})" in board
             assert f"房主 ({t('label.you')})" not in board
-            assert f"[{tiles['guest'].name}]" in board
-            assert f"[{tiles['host'].name}]" not in board
+            hand = board.split(t("label.your_hand"), 1)[1]
+            assert tiles["guest"].name in hand.split()
+            assert tiles["host"].name not in hand.split()
 
             inputs.put("1")
             current = resumed.until("prompt")
@@ -165,7 +167,8 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
             # Ensure failed assertions cannot leave the host waiting on stdin.
             if not host.done():
                 inputs.put("1")
-    assert t("lan.takeover", player="牌友") in console.file.getvalue()
+    assert "牌友 已断开" in console.file.getvalue()
+    assert "AI" in console.file.getvalue()
     assert f"房主 ({t('label.you')})" in console.file.getvalue()
 
 

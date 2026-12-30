@@ -181,7 +181,7 @@ def _available_name(name, taken):
 
 def _render_output(render, width):
     buffer = StringIO()
-    console = Console(file=buffer, width=width, force_terminal=True,
+    console = Console(file=buffer, width=width, height=1000, force_terminal=True,
                       color_system="256", legacy_windows=False)
     render(console)
     return buffer.getvalue()
@@ -265,7 +265,7 @@ class Room:
                 guest.connection.close()
             guest.connection = connection
             guest.last_seen = time.monotonic()
-            guest.width = width
+            guest.width = board_width(width)
             self.notice(t("lan.back", name=guest.name))
             if guest.frame:
                 self.send(guest, "output", text=guest.frame, clear=True, chat=list(self.chat))
@@ -278,7 +278,7 @@ class Room:
         else:
             taken = [self.host_name, *self.ai_names, *(guest.name for guest in self.guests)]
             name = name.strip() or t("label.player_n", n=len(self.guests) + 2)
-            guest = Guest(_available_name(name, taken), secrets.token_urlsafe(24), connection, width)
+            guest = Guest(_available_name(name, taken), secrets.token_urlsafe(24), connection, board_width(width))
             connection.send("joined", text=t("lan.joined", name=guest.name), token=guest.token)
             guest.last_seen = time.monotonic()
             self.guests.append(guest)
@@ -564,7 +564,7 @@ def _play_match(room, ai_delay):
             room.tick()
             host_view = view(0)
             def render_host(out):
-                render_board(out, host_view)
+                render_board(out, host_view, compact=True)
                 if seat == 0:
                     render_action_prompt(out, available)
                 else:
@@ -574,7 +574,7 @@ def _play_match(room, ai_delay):
                                 clear=True, chat=room.chat)
             for other_seat, guest in enumerate(room.guests, 1):
                 def render(out):
-                    render_board(out, view(other_seat))
+                    render_board(out, view(other_seat), compact=True)
                     if other_seat == seat:
                         render_action_prompt(out, available)
                     else:
@@ -584,7 +584,7 @@ def _play_match(room, ai_delay):
 
             if seat == 0:
                 buffer = StringIO()
-                output = Console(file=buffer, width=board_width(room.console.width),
+                output = Console(file=buffer, width=board_width(room.console.width), height=1000,
                                  force_terminal=True, color_system="256", legacy_windows=False)
 
                 def read_host(prompt, deadline, base_end=None):
@@ -598,7 +598,7 @@ def _play_match(room, ai_delay):
                 guest = room.guests[seat - 1]
                 if guest.connection:
                     buffer = StringIO()
-                    output = Console(file=buffer, width=guest.width, force_terminal=True,
+                    output = Console(file=buffer, width=guest.width, height=1000, force_terminal=True,
                                      color_system="256", legacy_windows=False)
 
                     def read_line(prompt, deadline, base_end=None):

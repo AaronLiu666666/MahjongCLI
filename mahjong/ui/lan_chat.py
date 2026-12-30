@@ -14,6 +14,10 @@ from mahjong.ui.i18n import t
 QUICK_CHAT_FILE = Path.home() / ".riichi-s" / "quick-chat.json"
 CHAT_LIMIT = 180
 SLOTS = tuple(str(i) for i in range(1, 10))
+BOARD_WIDTH = 44
+MIN_CHAT_WIDTH = 15
+MAX_CHAT_WIDTH = 24
+SIDEBAR_MIN_WIDTH = BOARD_WIDTH + MIN_CHAT_WIDTH + 1
 
 
 def load_quick_chat():
@@ -74,7 +78,7 @@ def chat_command(line, replies):
 
 
 def board_width(width):
-    return width - 34 if width >= 112 else width
+    return min(width, BOARD_WIDTH)
 
 
 class MatchDisplay:
@@ -89,6 +93,7 @@ class MatchDisplay:
         self.prompt = ""
         self.active = False
         self.last_line = ""
+        self.last_width = console.width
 
     def close(self):
         if self.active and self.console.is_terminal:
@@ -126,36 +131,40 @@ class MatchDisplay:
             self.console.print(Text(prompt))
 
     def refresh_input(self):
-        if self.active and self.last_line != getattr(self.terminal, "edit_line", ""):
+        if self.active and (self.last_line != getattr(self.terminal, "edit_line", "")
+                            or self.last_width != self.console.width):
             self.redraw()
 
     def redraw(self):
         width = self.console.width
+        self.last_width = width
         left = board_width(width)
-        side_by_side = left < width
-        chat_width = width - left - 1 if side_by_side else width
-        history_height = 12 if side_by_side else 5
+        side_by_side = width >= SIDEBAR_MIN_WIDTH
+        chat_width = min(MAX_CHAT_WIDTH, width - left - 1) if side_by_side else left
+        history_height = 7 if side_by_side else 5
         history_lines = []
         for message in self.messages:
-            history_lines.extend(Text(message, style="cyan").wrap(self.console, chat_width - 4))
+            history_lines.extend(Text(message, style="cyan").wrap(self.console, max(1, chat_width - 2)))
         history = Panel(Group(*history_lines[-(history_height - 2):]),
                         title=t("lan.chat_title"), height=history_height,
-                        width=chat_width, border_style="cyan")
-        quick = Text(t("lan.chat_help"), style="dim")
+                        width=chat_width, border_style="cyan", padding=0)
+        quick = Text(t("lan.chat_compact_help"), style="dim")
         for slot, reply in sorted(self.replies.items()):
             # A single line per slot keeps the sidebar height stable.
             line = Text(f"/{slot} {reply}")
-            line.truncate(chat_width - 4, overflow="ellipsis")
+            line.truncate(max(1, chat_width - 2), overflow="ellipsis")
             quick.append("\n")
             quick.append_text(line)
-        chat = Group(history, Panel(quick, width=chat_width, title=t("lan.quick_settings"),
-                                    border_style="dim"))
+        chat = Group(history, Panel(quick, width=chat_width, title=t("lan.quick_title"),
+                                    border_style="dim", padding=0))
         board = Text.from_ansi(self.frame.rstrip("\n"))
         if side_by_side:
-            layout = Table.grid(padding=(0, 1, 0, 0))
+            layout = Table.grid(padding=0)
+            layout.width = left + 1 + chat_width
             layout.add_column(width=left, no_wrap=True)
+            layout.add_column(width=1)
             layout.add_column(width=chat_width, no_wrap=True)
-            layout.add_row(board, chat)
+            layout.add_row(board, "", chat)
         else:
             layout = Group(chat, board)
 

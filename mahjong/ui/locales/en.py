@@ -269,6 +269,8 @@ TRANSLATIONS = {
     "lan.retry": "Connection lost. Reconnecting ({n}/3)…",
     "lan.chat_help": "/message chat · /number reply",
     "lan.chat_title": "Chat",
+    "lan.chat_compact_help": "/text · /number",
+    "lan.quick_title": "Quick replies",
     "lan.quick_settings": "Quick replies",
     "lan.quick_unset": "Not set",
     "lan.quick_select": "Choose 1–9 to edit, 0 to return.",

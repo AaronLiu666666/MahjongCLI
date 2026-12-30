@@ -1,6 +1,8 @@
 from io import StringIO
 from types import SimpleNamespace
 
+import pytest
+from rich.cells import cell_len
 from rich.console import Console
 
 from mahjong import lan
@@ -21,9 +23,10 @@ def test_quick_replies_are_saved_and_used(monkeypatch, tmp_path):
     assert lan_chat.chat_command("4", replies) is None
 
 
-def test_sidebar_chat_does_not_move_board_or_prompt():
+@pytest.mark.parametrize("width", [60, 65, 80, 160, 240])
+def test_sidebar_chat_does_not_move_board_or_prompt(width):
     stream = StringIO()
-    console = Console(file=stream, width=160)
+    console = Console(file=stream, width=width)
     terminal = SimpleNamespace(edit_line="12")
     display = lan_chat.MatchDisplay(console, terminal, {"1": "承让！"})
     display.output("牌桌\n弃牌: [4m]\n手牌: [7m]", clear=True)
@@ -46,7 +49,11 @@ def test_sidebar_chat_does_not_move_board_or_prompt():
     assert before[2].startswith("手牌: [7m]")
     assert after[2].startswith("手牌: [7m]")
     assert len(before) == len(after)
-    assert any("阿荣: 第 19 条消息" in line[126:] for line in after)
+    sidebar_col = lan_chat.board_width(width) + 1
+    assert cell_len(after[0].split("╭")[0]) == sidebar_col
+    assert max(map(cell_len, after)) <= min(width, 69)
+    assert any("第 19" in line for line in after if "│" in line)
+    assert any("条消息" in line for line in after if "│" in line)
 
 
 def test_lan_menu_remembers_nickname_for_host_and_guest(monkeypatch, tmp_path):
@@ -65,3 +72,69 @@ def test_lan_menu_remembers_nickname_for_host_and_guest(monkeypatch, tmp_path):
     assert hosts == ["阿荣", "新昵称"]
     assert guests == ["阿荣"]
     assert lan._load_nickname() == "新昵称"
+
+
+@pytest.mark.parametrize("width", [60, 65, 80, 160])
+def test_compact_board_preserves_every_numbered_tile(width, monkeypatch):
+    from rich.text import Text
+
+    from mahjong.core.player_state import PlayerState, Wind
+    from mahjong.core.tile import Tile
+    from mahjong.player.base import build_game_view
+    from mahjong.ui.board_layout import render_board
+    from mahjong.ui.i18n import t
+    from mahjong.ui.tile_display import tile_to_display_str
+
+    # Rich's forced-terminal consoles must respect their assigned width
+    # even when the real terminal uses TERM=dumb (common in IDEs).
+    monkeypatch.setenv("TERM", "dumb")
+    players = [PlayerState(i, f"玩家{i}") for i in range(4)]
+    for i, player in enumerate(players):
+        player.seat_wind = Wind(i)
+    for tile_id in (0, 4, 8, 16, 20, 36, 40, 52, 72, 76, 80, 108, 132, 124):
+        players[0].hand.draw(Tile(tile_id))
+
+    view = build_game_view(0, players, Wind.EAST, 0, 0, 69, [Tile(12)], "東一局")
+    frame = lan._render_output(lambda out: render_board(out, view, compact=True),
+                               lan_chat.board_width(width))
+    plain = Text.from_ansi(frame).plain
+    assert max(map(cell_len, plain.splitlines())) <= lan_chat.board_width(width)
+    hand_lines = plain.split(t("label.your_hand"), 1)[1].strip().splitlines()
+    numbers = []
+    tiles = []
+    for index in range(0, len(hand_lines), 2):
+        numbers.extend(map(int, hand_lines[index].split()))
+        tiles.extend(hand_lines[index + 1].split())
+    assert numbers == list(range(1, 15))
+    expected = sorted(players[0].hand.closed_tiles[:-1]) + [players[0].hand.draw_tile]
+    assert tiles == [tile_to_display_str(tile) for tile in expected]
+
+    stream = StringIO()
+    display = lan_chat.MatchDisplay(Console(file=stream, width=width),
+                                    SimpleNamespace(edit_line=""), {"1": "好牌！"})
+    display.output(frame, clear=True)
+    layout = stream.getvalue()
+    assert "…" not in layout
+    assert "14" in layout
+    assert "白" in layout
+
+
+def test_sidebar_reflows_when_terminal_is_resized():
+    stream = StringIO()
+    console = Console(file=stream, width=160)
+    display = lan_chat.MatchDisplay(console, SimpleNamespace(edit_line="12"), {"1": "好牌！"})
+    display.output("牌桌\n你的手牌\n  1  14\n  1m 中", clear=True)
+    display.set_prompt("出牌：")
+    display.notice("阿荣: 好牌！")
+
+    stream.seek(0)
+    stream.truncate(0)
+    console.width = 60
+    display.refresh_input()
+
+    lines = stream.getvalue().splitlines()
+    assert cell_len(lines[0].split("╭")[0]) == lan_chat.BOARD_WIDTH + 1
+    assert max(map(cell_len, lines)) <= 60
+    assert lines[-1] == "出牌：12"
+    assert any("1  14" in line for line in lines)
+    assert any("1m 中" in line for line in lines)
