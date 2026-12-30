@@ -42,6 +42,16 @@ def compact_discard_width(game_view: GameView) -> int:
     )
 
 
+def _render_compact_heading(console: Console, label: str):
+    """Use the heading itself as a divider without consuming another row."""
+    heading = Text("─ ", style="dim")
+    heading.append_text(Text.from_markup(label))
+    remaining = console.width - heading.cell_len
+    if remaining > 1:
+        heading.append(" " + "─" * (remaining - 1), style="dim")
+    console.print(heading)
+
+
 def render_board(console: Console, game_view: GameView, *, compact: bool = False):
     """Render the full board state."""
     console.clear()
@@ -62,8 +72,9 @@ def render_board(console: Console, game_view: GameView, *, compact: bool = False
     # Build all-player list sorted by seat wind (東→南→西→北 = turn order)
     _render_all_players(console, game_view, compact=compact)
 
-    # Separator
-    console.print("─" * (console.width if compact else 60), style="dim")
+    # Separator for the full-size board; the compact hand has an inline heading.
+    if not compact:
+        console.print("─" * 60, style="dim")
 
     # Player's hand tiles
     _render_player_hand(console, game_view, compact=compact)
@@ -110,8 +121,6 @@ def _render_all_players(console: Console, game_view: GameView, *, compact: bool 
     entries.sort(key=lambda e: e['wind'].value)
 
     for e in entries:
-        if compact:
-            console.print("─" * console.width, style="dim")
         _render_player_row(console, e, compact=compact)
 
 
@@ -132,10 +141,12 @@ def _render_player_row(console: Console, entry: dict, *, compact: bool = False):
         name_display = entry['name']
 
     pts = t('label.points_suffix')
-    console.print(
-        f"  {name_display} ({wind_str}{dealer_mark}) "
-        f"{entry['score']}{pts}{riichi_mark}{kita_mark}"
-    )
+    label = (f"{name_display} ({wind_str}{dealer_mark}) "
+             f"{entry['score']}{pts}{riichi_mark}{kita_mark}")
+    if compact:
+        _render_compact_heading(console, label)
+    else:
+        console.print(f"  {label}")
 
     _render_melds_line(console, entry['melds'], compact=compact)
 
@@ -161,9 +172,11 @@ def _render_player_hand(console: Console, game_view: GameView, *, compact: bool 
     """Render the player's own hand tiles (cards only, no info header)."""
     hand = game_view.my_hand
 
-    console.print(
-        f"  [bold]{t('label.your_hand')}[/bold]"
-    )
+    label = f"[bold]{t('label.your_hand')}[/bold]"
+    if compact:
+        _render_compact_heading(console, label)
+    else:
+        console.print(f"  {label}")
 
     # Number labels
     tiles = hand.closed_tiles

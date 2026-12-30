@@ -102,8 +102,13 @@ def test_compact_board_preserves_every_numbered_tile(width, monkeypatch):
     board_lines = plain.splitlines()
     for player in players:
         name_row = next(i for i, line in enumerate(board_lines) if player.name in line)
-        assert board_lines[name_row - 1] == "─" * lan_chat.board_width(width)
-    hand_lines = plain.split(t("label.your_hand"), 1)[1].strip().splitlines()
+        assert board_lines[name_row].startswith("─ ")
+        assert board_lines[name_row].endswith("─")
+        assert t("label.discards") in board_lines[name_row + 1]
+    hand_row = next(i for i, line in enumerate(board_lines) if t("label.your_hand") in line)
+    assert board_lines[hand_row].startswith("─ ")
+    assert len(board_lines) == 13  # two round lines, two per player, and three hand lines
+    hand_lines = board_lines[hand_row + 1:]
     numbers = []
     tiles = []
     for index in range(0, len(hand_lines), 2):
