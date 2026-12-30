@@ -30,6 +30,18 @@ def _render_melds_line(console: Console, melds, *, compact: bool = False):
     console.print(meld_text)
 
 
+def compact_discard_width(game_view: GameView) -> int:
+    """Minimum width needed to keep every player's compact river on one line."""
+    pools = [(game_view.my_hand.discard_pool, game_view.my_hand.riichi_discard_index)]
+    pools.extend((opponent.discard_pool, opponent.riichi_discard_index)
+                 for opponent in game_view.opponents)
+    prefix = Text(f"  {t('label.discards')} ").cell_len
+    return prefix + max(
+        format_discard_pool(tiles, riichi_index=riichi_index, compact=True).cell_len
+        for tiles, riichi_index in pools
+    )
+
+
 def render_board(console: Console, game_view: GameView, *, compact: bool = False):
     """Render the full board state."""
     console.clear()

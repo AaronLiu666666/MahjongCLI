@@ -138,9 +138,13 @@ class MatchDisplay:
     def redraw(self):
         width = self.console.width
         self.last_width = width
-        left = board_width(width)
-        side_by_side = width >= SIDEBAR_MIN_WIDTH
-        chat_width = min(MAX_CHAT_WIDTH, width - left - 1) if side_by_side else left
+        board = Text.from_ansi(self.frame.rstrip("\n"))
+        # The host sends complete discard rows. Move the sidebar only as far
+        # as the longest rendered board line actually needs.
+        longest_line = max((line.cell_len for line in board.split("\n")), default=0)
+        left = max(board_width(width), longest_line)
+        side_by_side = width >= left + MIN_CHAT_WIDTH + 1
+        chat_width = min(MAX_CHAT_WIDTH, width - left - 1) if side_by_side else min(width, left)
         history_height = 7 if side_by_side else 5
         history_lines = []
         for message in self.messages:
@@ -157,7 +161,6 @@ class MatchDisplay:
             quick.append_text(line)
         chat = Group(history, Panel(quick, width=chat_width, title=t("lan.quick_title"),
                                     border_style="dim", padding=0))
-        board = Text.from_ansi(self.frame.rstrip("\n"))
         if side_by_side:
             layout = Table.grid(padding=0)
             layout.width = left + 1 + chat_width

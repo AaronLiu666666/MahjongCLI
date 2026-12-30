@@ -138,3 +138,55 @@ def test_sidebar_reflows_when_terminal_is_resized():
     assert lines[-1] == "出牌：12"
     assert any("1  14" in line for line in lines)
     assert any("1m 中" in line for line in lines)
+
+
+@pytest.mark.parametrize("terminal_width", [80, 100, 160])
+def test_sidebar_moves_right_for_long_discard_pool_then_resets(terminal_width):
+    from rich.text import Text
+
+    from mahjong.core.player_state import PlayerState, Wind
+    from mahjong.core.tile import Tile
+    from mahjong.player.base import build_game_view
+    from mahjong.ui.board_layout import compact_discard_width, render_board
+    from mahjong.ui.i18n import t
+    from mahjong.ui.tile_display import format_discard_pool
+
+    players = [PlayerState(i, f"玩家{i}") for i in range(4)]
+    for i, player in enumerate(players):
+        player.seat_wind = Wind(i)
+
+    stream = StringIO()
+    display = lan_chat.MatchDisplay(Console(file=stream, width=terminal_width),
+                                    SimpleNamespace(edit_line="12"), {"1": "好牌！"})
+
+    def render():
+        view = build_game_view(0, players, Wind.EAST, 0, 0, 18, [Tile(12)], "東一局")
+        width = max(lan_chat.BOARD_WIDTH, compact_discard_width(view))
+        frame = lan._render_output(lambda out: render_board(out, view, compact=True), width)
+        stream.seek(0)
+        stream.truncate(0)
+        display.output(frame, clear=True, chat=["阿荣: 好牌！"])
+        return width, frame, stream.getvalue().splitlines()
+
+    base, _, before = render()
+    assert cell_len(before[0].split("╭")[0]) == base + 1
+
+    river = players[1].hand
+    river.discard_pool.extend(Tile(i * 4) for i in range(18))
+    river.discard_called.extend([False] * 18)
+    river.riichi_discard_index = 5
+    wider, frame, after = render()
+    assert wider > base
+    expected = f"  {t('label.discards')} " + format_discard_pool(
+        river.discard_pool, river.discard_called, river.riichi_discard_index, compact=True
+    ).plain
+    assert expected in Text.from_ansi(frame).plain.splitlines()
+    assert cell_len(after[0].split("╭")[0]) == wider + 1
+    assert any(line.startswith(expected) and "│" in line for line in after)
+
+    river.discard_pool.clear()
+    river.discard_called.clear()
+    river.riichi_discard_index = -1
+    reset_width, _, reset = render()
+    assert reset_width == base
+    assert cell_len(reset[0].split("╭")[0]) == base + 1

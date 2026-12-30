@@ -22,7 +22,7 @@ from mahjong.engine.round import run_round
 from mahjong.lan_transport import Connection, NETWORK_TIMEOUT, TerminalInput, connect
 from mahjong.player.base import build_game_view
 from mahjong.player.greedy_ai import GreedyAI
-from mahjong.ui.board_layout import (render_action_prompt, render_board, render_game_end,
+from mahjong.ui.board_layout import (compact_discard_width, render_action_prompt, render_board, render_game_end,
                                      render_scores, show_round_result)
 from mahjong.ui.i18n import t
 from mahjong.ui.input_handler import get_player_input
@@ -563,6 +563,9 @@ def _play_match(room, ai_delay):
         def get_action(seat, available):
             room.tick()
             host_view = view(0)
+            river_width = compact_discard_width(host_view)
+            host_width = max(board_width(room.console.width), river_width)
+
             def render_host(out):
                 render_board(out, host_view, compact=True)
                 if seat == 0:
@@ -570,7 +573,7 @@ def _play_match(room, ai_delay):
                 else:
                     out.print(t("lan.wait_turn"))
 
-            room.display.output(_render_output(render_host, board_width(room.console.width)),
+            room.display.output(_render_output(render_host, host_width),
                                 clear=True, chat=room.chat)
             for other_seat, guest in enumerate(room.guests, 1):
                 def render(out):
@@ -580,11 +583,11 @@ def _play_match(room, ai_delay):
                     else:
                         out.print(t("lan.wait_turn"))
 
-                room.output(guest, _render_output(render, guest.width), clear=True)
+                room.output(guest, _render_output(render, max(guest.width, river_width)), clear=True)
 
             if seat == 0:
                 buffer = StringIO()
-                output = Console(file=buffer, width=board_width(room.console.width), height=1000,
+                output = Console(file=buffer, width=host_width, height=1000,
                                  force_terminal=True, color_system="256", legacy_windows=False)
 
                 def read_host(prompt, deadline, base_end=None):
@@ -598,7 +601,8 @@ def _play_match(room, ai_delay):
                 guest = room.guests[seat - 1]
                 if guest.connection:
                     buffer = StringIO()
-                    output = Console(file=buffer, width=guest.width, height=1000, force_terminal=True,
+                    output = Console(file=buffer, width=max(guest.width, river_width), height=1000,
+                                     force_terminal=True,
                                      color_system="256", legacy_windows=False)
 
                     def read_line(prompt, deadline, base_end=None):

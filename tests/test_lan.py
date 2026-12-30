@@ -107,6 +107,8 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
         tiles.update(host=host_tile, guest=guest_tile)
         state.players[0].hand.draw(host_tile)
         state.players[1].hand.draw(guest_tile)
+        state.players[2].hand.discard_pool.extend(Tile(i * 4) for i in range(18))
+        state.players[2].hand.discard_called.extend([False] * 18)
         guest_options = AvailableActions(player=1, can_discard=[guest_tile])
         host_options = AvailableActions(player=0, can_discard=[host_tile])
         expected = Action(ActionType.DISCARD, 1, tile=guest_tile)
@@ -130,6 +132,9 @@ def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path
             board = Text.from_ansi(frame["text"]).plain
             assert f"牌友 ({t('label.you')})" in board
             assert f"房主 ({t('label.you')})" not in board
+            river_line = next(line for line in board.splitlines() if "1m 2m 3m 4m" in line)
+            assert "6p 7p 8p 9p" in river_line
+            assert len(river_line.split()) == 19
             hand = board.split(t("label.your_hand"), 1)[1]
             assert tiles["guest"].name in hand.split()
             assert tiles["host"].name not in hand.split()
