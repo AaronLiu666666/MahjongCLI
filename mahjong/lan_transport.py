@@ -1,6 +1,8 @@
 """Framing and terminal input for the LAN event loops."""
 
+import codecs
 import json
+import os
 import select
 import socket
 import sys
@@ -60,8 +62,70 @@ class TerminalInput:
         self.console = console
         self.windows_line = ""
         self.skip_windows_key = False
+        self.edit_line = ""
+        self.editing = False
+        self.original_terminal = None
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self.submitted = []
+
+    def start_editing(self):
+        if self.editing or not sys.stdin.isatty() or not self.console.is_terminal:
+            return
+        if sys.platform != "win32":
+            import termios
+            import tty
+            self.original_terminal = termios.tcgetattr(sys.stdin)
+            tty.setcbreak(sys.stdin.fileno())
+        self.editing = True
+
+    def stop_editing(self):
+        if self.original_terminal is not None:
+            import termios
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, self.original_terminal)
+            self.original_terminal = None
+        self.editing = False
+        self.edit_line = ""
+        self.submitted.clear()
+
+    def _edit(self, text):
+        for char in text:
+            if char in ("\r", "\n"):
+                self.submitted.append(self.edit_line)
+                self.edit_line = ""
+            elif char in ("\x7f", "\b"):
+                self.edit_line = self.edit_line[:-1]
+            elif char == "\x15":
+                self.edit_line = ""
+            elif char == "\x03":
+                raise KeyboardInterrupt
+            elif char in ("\x04", "\x1a") and not self.edit_line:
+                raise EOFError
+            elif char.isprintable() and len(self.edit_line) < 256:
+                self.edit_line += char
+
+    def _poll_editing(self):
+        if self.submitted:
+            return self.submitted.pop(0)
+        if sys.platform == "win32":
+            import msvcrt
+            while msvcrt.kbhit():
+                char = msvcrt.getwch()
+                if self.skip_windows_key:
+                    self.skip_windows_key = False
+                elif char in ("\0", "\xe0"):
+                    self.skip_windows_key = True
+                else:
+                    self._edit(char)
+        elif select.select([sys.stdin], [], [], 0)[0]:
+            data = os.read(sys.stdin.fileno(), 1024)
+            if not data:
+                raise EOFError
+            self._edit(self.decoder.decode(data))
+        return self.submitted.pop(0) if self.submitted else None
 
     def poll(self):
+        if self.editing:
+            return self._poll_editing()
         if sys.platform == "win32":
             if not sys.stdin.isatty():
                 return self.console.input()

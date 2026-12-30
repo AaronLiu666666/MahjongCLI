@@ -55,11 +55,11 @@ The game starts in Chinese by default. Language, time control, and AI speed can 
 
 Run the same version of the game on each computer on the local network.
 
-1. The host selects **8. LAN multiplayer → 1. Host room**, chooses the rules (Enter for 4-player East), enters a name, and shares the room address.
-2. Friends select **8. LAN multiplayer → 2. Join room** and enter the room address and a name. The host presses Enter when ready, and AI fills the open seats. An IP without a port uses `8765`.
+1. The host selects **8. LAN multiplayer → 1. Host room**, chooses the rules (Enter for 4-player East), and shares the room address.
+2. Friends select **8. LAN multiplayer → 2. Join room** and enter the room address. The host presses Enter when ready, and AI fills the open seats. An IP without a port uses `8765`.
 3. The usual controls apply. The host presses Enter to continue after each hand. The host's computer saves the replay.
 
-LAN matches use the host's display language and have unlimited turn time. Type /message and press Enter to chat. Quick messages are /1 (Well played), /2 (Nice hand), and /3 (You won with that?). AI takes over for a disconnected friend, who can choose **8. LAN multiplayer → 3. Reconnect to last room** to resume their seat. The seat token expires when the host closes the room or the match ends.
+Your nickname is remembered after first entering multiplayer and can be changed through **8. LAN multiplayer → 5. Change nickname**. LAN matches use the host's display language and have unlimited turn time. Type /message and press Enter to chat. Wide terminals display chat beside the board. Default quick messages are /1 (Well played), /2 (Nice hand), and /3 (You won with that?). Customize /1 through /9 via **8. LAN multiplayer → 4. Quick replies**. Nicknames and quick replies are saved locally. AI takes over for a disconnected friend, who can choose **8. LAN multiplayer → 3. Reconnect to last room** to resume their seat. The seat token expires when the host closes the room or the match ends.
 
 ### Run Tests
 

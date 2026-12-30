@@ -27,17 +27,18 @@ from mahjong.ui.board_layout import (render_action_prompt, render_board, render_
 from mahjong.ui.i18n import t
 from mahjong.ui.input_handler import get_player_input
 from mahjong.ui.labels import round_label
+from mahjong.ui.lan_chat import (CHAT_LIMIT, MatchDisplay, board_width, chat_command,
+                                 configure_quick_chat, load_quick_chat)
 
 DEFAULT_PORT = 8765
 PROTOCOL_VERSION = 3
 POLL_INTERVAL = 0.05
 NAME_LIMIT = 24
-CHAT_LIMIT = 180
 HEARTBEAT_INTERVAL = 3
 HEARTBEAT_TIMEOUT = 12
 BENCHMARK_NETWORK = IPv4Network("198.18.0.0/15")
 LAST_ROOM = Path.home() / ".riichi-s" / "last-room.json"
-QUICK_CHAT = {"1": "lan.quick_1", "2": "lan.quick_2", "3": "lan.quick_3"}
+NICKNAME_FILE = Path.home() / ".riichi-s" / "nickname.json"
 
 
 @dataclass
@@ -116,27 +117,53 @@ def _ask_endpoint(console):
         console.print(f"  [red]{t('prompt.invalid_input')}[/red]")
 
 
-def show_lan_menu(console, ai_delay):
-    console.print(f"\n    1. {t('lan.host')}\n    2. {t('lan.join')}"
-                  f"\n    3. {t('lan.rejoin')}\n    0. {t('settings.back')}")
+def _load_nickname():
     try:
-        choice = _ask_number(console, t("prompt.choose_mode", n=3), 0, 3)
+        name = json.loads(NICKNAME_FILE.read_text(encoding="utf-8"))
+        if _valid_name(name):
+            return name
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _save_nickname(name):
+    NICKNAME_FILE.parent.mkdir(parents=True, exist_ok=True)
+    NICKNAME_FILE.write_text(json.dumps(name, ensure_ascii=False), encoding="utf-8")
+
+
+def show_lan_menu(console, ai_delay):
+    try:
+        name = _load_nickname()
+        if name is None:
+            name = _ask_name(console)
+            _save_nickname(name)
+        console.print(Text(t("lan.nickname_current", name=name or t("lan.nickname_default"))))
+        console.print(f"\n    1. {t('lan.host')}\n    2. {t('lan.join')}"
+                      f"\n    3. {t('lan.rejoin')}\n    4. {t('lan.quick_settings')}"
+                      f"\n    5. {t('lan.nickname_settings')}\n    0. {t('settings.back')}")
+        choice = _ask_number(console, t("prompt.choose_mode", n=5), 0, 5)
         if choice == 1:
             for mode, key in enumerate(("4p", "4p_tonpuu", "3p", "3p_tonpuu"), 1):
                 console.print(f"    {mode}. {t(f'mode.{key}')}")
             mode = _ask_number(console, t("lan.mode"), 1, 4, default=2)
             config = GameConfig(is_sanma=mode in (3, 4), is_tonpuu=mode in (2, 4))
-            host_room(console, config, _ask_name(console), DEFAULT_PORT, ai_delay)
+            host_room(console, config, name, DEFAULT_PORT, ai_delay)
         elif choice == 2:
             endpoint = _ask_endpoint(console)
             if endpoint:
-                join_room(console, *endpoint, _ask_name(console))
+                join_room(console, *endpoint, name)
         elif choice == 3:
             room = _last_room()
             if room:
                 join_room(console, *room[:2], "", token=room[2])
             else:
                 console.print(t("lan.no_room"))
+        elif choice == 4:
+            configure_quick_chat(console)
+        elif choice == 5:
+            _save_nickname(_ask_name(console))
+            console.print(t("lan.nickname_saved"))
     except (KeyboardInterrupt, EOFError):
         console.print(f"\n  {t('lan.left')}")
     except OSError as exc:
@@ -150,18 +177,6 @@ def _available_name(name, taken):
         candidate = f"{name} ({suffix})"
         suffix += 1
     return candidate
-
-
-def _chat_command(line):
-    if line.startswith("/"):
-        text = line[1:].strip()
-        key = QUICK_CHAT.get(text)
-        return t(key) if key else text
-    return None
-
-
-def _display_chat(console, text):
-    console.print(Text(f"  {text}", style="cyan"))
 
 
 def _render_output(render, width):
@@ -178,6 +193,8 @@ class Room:
     def __init__(self, console, listener, config, name):
         self.console = console
         self.terminal = TerminalInput(console)
+        self.replies = load_quick_chat()
+        self.display = MatchDisplay(console, self.terminal, self.replies)
         self.listener = listener
         self.config = config
         self.ai_names = [t("ai.name_a"), t("ai.name_b"), t("ai.name_c")]
@@ -193,6 +210,7 @@ class Room:
         self.host_answer = None
 
     def close(self):
+        self.display.close()
         for connection in list(self.pending):
             connection.close()
         for guest in self.guests:
@@ -218,7 +236,7 @@ class Room:
 
     def notice(self, text):
         self.chat.append(text)
-        _display_chat(self.console, text)
+        self.display.notice(text)
         for guest in list(self.guests):
             self.send(guest, "chat", text=text)
 
@@ -333,19 +351,20 @@ class Room:
 
         line = self.terminal.poll()
         if line is not None:
-            chat = _chat_command(line)
+            chat = chat_command(line, self.replies)
             if chat is not None:
                 if chat:
                     self.say(self.host_name, chat)
                 else:
-                    self.console.print(t("lan.chat_help"))
+                    self.display.notice(t("lan.chat_help"))
             elif self.host_prompt is not None:
                 self.host_answer = line
             elif not self.started and not line.strip():
                 self.started = True
+        self.display.refresh_input()
 
     def read_host(self, prompt, deadline=None, base_end=None):
-        self.console.print(Text(prompt))
+        self.display.set_prompt(prompt)
         self.host_prompt = prompt
         self.host_answer = None
         try:
@@ -354,6 +373,7 @@ class Room:
             return self.host_answer
         finally:
             self.host_prompt = None
+            self.display.set_prompt("")
 
     def read_guest(self, guest, prompt):
         self.prompt_id += 1
@@ -374,9 +394,14 @@ class Room:
         self.send(guest, "output", text=text, clear=clear, chat=list(self.chat) if clear else [])
 
     def render_all(self, render):
-        render(self.console)
+        clear = self.display.active
+        if clear:
+            self.display.output(_render_output(render, board_width(self.console.width)),
+                                clear=True, chat=self.chat)
+        else:
+            render(self.console)
         for guest in self.guests:
-            self.output(guest, _render_output(render, guest.width))
+            self.output(guest, _render_output(render, guest.width), clear=clear)
 
 
 def host_room(console, config, name, port, ai_delay):
@@ -423,27 +448,24 @@ def _save_room(address, port, token):
         pass
 
 
-def _show_output(console, packet):
-    if packet.get("clear"):
-        console.clear()
-    text = packet["text"]
-    if text:
-        console.print(Text.from_ansi(text), end="\n" if text.endswith("\n") else "", soft_wrap=True)
-    for message in packet.get("chat", []):
-        _display_chat(console, message)
-    if packet.get("clear"):
-        console.print(t("lan.chat_help"), style="dim")
-
-
 def join_room(console, address, port, name, token=None):
     terminal = TerminalInput(console)
+    replies = load_quick_chat()
+    display = MatchDisplay(console, terminal, replies)
+    try:
+        _join_room(console, address, port, name, token, terminal, display, replies)
+    finally:
+        display.close()
+
+
+def _join_room(console, address, port, name, token, terminal, display, replies):
     console.print(t("lan.chat_help"))
     attempts = 0
     while True:
         try:
             with connect(address, port) as connection:
                 connection.send("hello", version=PROTOCOL_VERSION, token=token, name=name,
-                                width=min(250, max(20, console.width)))
+                                width=min(250, max(20, board_width(console.width))))
                 prompt = None
                 joined = False
                 now = time.monotonic()
@@ -459,7 +481,7 @@ def join_room(console, address, port, name, token=None):
                             if kind == "joined":
                                 token = packet["token"]
                                 _save_room(address, port, token)
-                                console.print(Text(text))
+                                display.notice(text)
                                 joined = True
                                 attempts = 0
                             elif kind == "end":
@@ -472,12 +494,12 @@ def join_room(console, address, port, name, token=None):
                                     console.print(Text(text))
                                 return
                             elif kind == "output":
-                                _show_output(console, packet)
+                                display.output(text, clear=packet.get("clear", False), chat=packet.get("chat", ()))
                             elif kind == "chat":
-                                _display_chat(console, text)
+                                display.notice(text)
                             elif kind == "prompt":
                                 prompt = packet["id"]
-                                console.print(Text(text))
+                                display.set_prompt(text)
 
                     if not joined:
                         if time.monotonic() >= deadline:
@@ -493,20 +515,22 @@ def join_room(console, address, port, name, token=None):
 
                     line = terminal.poll()
                     if line is not None:
-                        chat = _chat_command(line)
+                        chat = chat_command(line, replies)
                         if chat is not None:
                             if chat:
                                 connection.send("chat", text=chat[:CHAT_LIMIT])
                             else:
-                                console.print(t("lan.chat_help"))
+                                display.notice(t("lan.chat_help"))
                         elif prompt is not None:
                             connection.send("input", text=line[:256], id=prompt)
                             prompt = None
+                            display.set_prompt("")
+                    display.refresh_input()
         except OSError:
             if not token or attempts >= 3:
                 raise
             attempts += 1
-            console.print(t("lan.retry", n=attempts))
+            display.notice(t("lan.retry", n=attempts))
             time.sleep(1)
 
 
@@ -539,10 +563,15 @@ def _play_match(room, ai_delay):
         def get_action(seat, available):
             room.tick()
             host_view = view(0)
-            render_board(room.console, host_view)
-            for message in room.chat:
-                _display_chat(room.console, message)
-            room.console.print(t("lan.chat_help"), style="dim")
+            def render_host(out):
+                render_board(out, host_view)
+                if seat == 0:
+                    render_action_prompt(out, available)
+                else:
+                    out.print(t("lan.wait_turn"))
+
+            room.display.output(_render_output(render_host, board_width(room.console.width)),
+                                clear=True, chat=room.chat)
             for other_seat, guest in enumerate(room.guests, 1):
                 def render(out):
                     render_board(out, view(other_seat))
@@ -554,10 +583,17 @@ def _play_match(room, ai_delay):
                 room.output(guest, _render_output(render, guest.width), clear=True)
 
             if seat == 0:
-                render_action_prompt(room.console, available)
-                return get_player_input(room.console, host_view, available, read_line=room.read_host)
+                buffer = StringIO()
+                output = Console(file=buffer, width=board_width(room.console.width),
+                                 force_terminal=True, color_system="256", legacy_windows=False)
 
-            room.console.print(t("lan.wait_turn"))
+                def read_host(prompt, deadline, base_end=None):
+                    room.display.output(buffer.getvalue())
+                    buffer.seek(0)
+                    buffer.truncate()
+                    return room.read_host(prompt)
+
+                return get_player_input(output, host_view, available, read_line=read_host)
             if seat <= len(room.guests):
                 guest = room.guests[seat - 1]
                 if guest.connection:
@@ -595,4 +631,5 @@ def _play_match(room, ai_delay):
     for guest in room.guests:
         room.send(guest, "end")
     log_path = logger.save(dict(scores))
+    room.display.close()
     room.console.print(f"  [dim]{t('msg.log_saved', path=log_path)}[/dim]")
