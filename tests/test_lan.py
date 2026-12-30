@@ -1,11 +1,12 @@
 """Check seat privacy, server-side input validation, and guest disconnects."""
 
+import select
 import socket
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from io import StringIO
-from queue import Queue
-from threading import Event
+from queue import Empty, Queue
 
 from rich.console import Console
 from rich.text import Text
@@ -14,15 +15,90 @@ from mahjong import lan
 from mahjong.core.tile import Tile
 from mahjong.engine.action import Action, ActionType, AvailableActions
 from mahjong.engine.ai_delay import AIDelay
-from mahjong.engine.event import EventBus
 from mahjong.engine.game import GameConfig
 from mahjong.engine.round import RoundResult
 from mahjong.ui.i18n import t
 
 
-def test_guest_sees_own_hand_and_ai_takes_over_after_disconnect(monkeypatch, tmp_path):
+class Client(lan.Connection):
+    def __init__(self, port, name="", token=None):
+        super().__init__(socket.create_connection(("127.0.0.1", port), timeout=3))
+        self.packets = []
+        self.send("hello", version=lan.PROTOCOL_VERSION, width=100, name=name, token=token)
+
+    def until(self, kind, predicate=lambda packet: True):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            while self.packets:
+                packet = self.packets.pop(0)
+                if packet["kind"] == kind and predicate(packet):
+                    return packet
+            if select.select([self.sock], [], [], deadline - time.monotonic())[0]:
+                self.packets.extend(self.read_ready())
+        raise AssertionError(f"Missing {kind} packet")
+
+
+def run_host(monkeypatch, executor):
+    inputs = Queue()
+    ports = Queue()
+
+    class HostConsole(Console):
+        def print(self, *objects, **kwargs):
+            super().print(*objects, **kwargs)
+            if objects and str(objects[0]).startswith("TEST PORT "):
+                ports.put(int(str(objects[0]).split()[-1]))
+
+    class TestInput:
+        def __init__(self, console):
+            pass
+
+        def poll(self):
+            try:
+                return inputs.get_nowait()
+            except Empty:
+                return None
+
+    original = lan.t
+
+    def translate(key, **kwargs):
+        if key == "lan.share":
+            return f"TEST PORT {kwargs['port']}"
+        return original(key, **kwargs)
+
+    monkeypatch.setattr(lan, "TerminalInput", TestInput)
+    monkeypatch.setattr(lan, "t", translate)
+    console = HostConsole(file=StringIO(), width=100)
+    match = executor.submit(lan.host_room, console, GameConfig(is_sanma=True),
+                            "房主", 0, AIDelay("test", 0))
+    return ports.get(timeout=3), inputs, match, console
+
+
+def test_lobby_waits_for_host_and_fills_empty_seats(monkeypatch):
+    def record_match(room, ai_delay):
+        return [guest.name for guest in room.guests]
+
+    monkeypatch.setattr(lan, "_play_match", record_match)
+    with ThreadPoolExecutor(max_workers=1) as executor, ExitStack() as clients:
+        port, inputs, host, _ = run_host(monkeypatch, executor)
+        try:
+            first = clients.enter_context(Client(port, "房主"))
+            assert first.until("joined")["text"] == t("lan.joined", name="房主 (2)")
+            second = clients.enter_context(Client(port, "牌友"))
+            assert second.until("joined")["text"] == t("lan.joined", name="牌友")
+            assert not host.done()
+            extra = clients.enter_context(Client(port, "候补"))
+            assert extra.until("end")["text"] == t("lan.full")
+            first.close()
+            replacement = clients.enter_context(Client(port, "替补"))
+            assert replacement.until("joined")["token"]
+        finally:
+            inputs.put("")
+        host.result(timeout=3)
+
+
+def test_chat_and_reconnect_restore_only_the_original_seat(monkeypatch, tmp_path):
     monkeypatch.setattr("mahjong.engine.game_logger.LOG_DIR", str(tmp_path))
-    host_console = Console(file=StringIO(), width=100)
+    next_turn = Queue()
     tiles = {}
 
     def play_one_hand(state, get_action):
@@ -31,115 +107,61 @@ def test_guest_sees_own_hand_and_ai_takes_over_after_disconnect(monkeypatch, tmp
         tiles.update(host=host_tile, guest=guest_tile)
         state.players[0].hand.draw(host_tile)
         state.players[1].hand.draw(guest_tile)
-        available = AvailableActions(player=1, can_discard=[guest_tile])
+        guest_options = AvailableActions(player=1, can_discard=[guest_tile])
+        host_options = AvailableActions(player=0, can_discard=[host_tile])
         expected = Action(ActionType.DISCARD, 1, tile=guest_tile)
-        assert get_action(1, available) == expected
-        assert get_action(1, available) == expected
+        assert get_action(1, guest_options) == expected  # AI after disconnect.
+        next_turn.put(True)
+        assert get_action(0, host_options).tile == host_tile
+        assert get_action(1, guest_options) == expected  # Reconnected player.
 
         result = RoundResult(state.num_players)
         result.score_changes = [-26000, 26000, 0]
         return result
 
     monkeypatch.setattr(lan, "run_round", play_one_hand)
-    server_socket, guest_socket = socket.socketpair()
-    server_socket.settimeout(5)
-    guest_socket.settimeout(5)
-    with ThreadPoolExecutor(max_workers=1) as executor, lan.Connection(server_socket) as server:
-        bus = EventBus()
-        guest = lan.RemoteSeat(server, 100, bus, seat=1)
-        with lan.Connection(guest_socket) as client:
-            match = executor.submit(lan._play_match, host_console, GameConfig(is_sanma=True),
-                                    bus, {1: guest}, ["房主", "牌友", "AI"], AIDelay("test", 0))
-
-            assert client.receive()["kind"] == "output"  # Starting scores.
-            frame = client.receive()
-            assert frame["clear"]
+    with ThreadPoolExecutor(max_workers=1) as executor, ExitStack() as clients:
+        port, inputs, host, console = run_host(monkeypatch, executor)
+        try:
+            first = clients.enter_context(Client(port, "牌友"))
+            token = first.until("joined")["token"]
+            inputs.put("")
+            frame = first.until("output", lambda packet: packet["clear"])
             board = Text.from_ansi(frame["text"]).plain
             assert f"[{tiles['guest'].name}]" in board
             assert f"[{tiles['host'].name}]" not in board
-            assert client.receive()["kind"] == "prompt"
+            prompt = first.until("prompt")
+            first.send("input", text="99", id=prompt["id"])
+            assert t("prompt.invalid_input") in first.until("output")["text"]
+            first.until("prompt")
 
-            client.send("input", text="99")
-            retry = client.receive()
-            assert t("prompt.invalid_input") in retry["text"]
-            assert client.receive()["kind"] == "prompt"
-            client.send("input", text="1")
-
-            assert client.receive()["kind"] == "output"
-            assert client.receive()["kind"] == "prompt"
-            # Disconnect so the host must resolve this turn without more input.
-
-        match.result(timeout=5)
-    assert t("lan.takeover", player="牌友") in host_console.file.getvalue()
-
-
-def test_lobby_waits_for_host_and_fills_empty_seats(monkeypatch):
-    port = Queue()
-    start = Event()
-    result = Queue()
-    remaining = Queue()
-
-    class HostConsole(Console):
-        def print(self, *objects, **kwargs):
-            super().print(*objects, **kwargs)
-            if not objects:
-                return
-            line = str(objects[0]).strip()
-            if "127.0.0.1:" in line:
-                port.put(int(line.split("127.0.0.1:")[1]))
-            if line.startswith("2/3 "):
-                remaining.put(line)
-
-        def input(self):
-            assert start.wait(5)
-            return ""
-
-    def record_match(console, config, bus, guests, names, ai_delay):
-        result.put((list(guests), names))
-
-    def connect(stack, port_number, name):
-        client = stack.enter_context(lan.Connection(
-            socket.create_connection(("127.0.0.1", port_number), timeout=5)
-        ))
-        client.send("hello", version=lan.PROTOCOL_VERSION, width=100, name=name)
-        return client, client.receive()
-
-    monkeypatch.setattr(lan, "_lan_address", lambda: "127.0.0.1")
-    monkeypatch.setattr(lan, "_play_match", record_match)
-    # Expose an unambiguous endpoint and roster in this test regardless of locale.
-    translate = lan.t
-
-    def lobby_strings(key, **kwargs):
-        if key == "lan.share":
-            return "{address}:{port}".format(**kwargs)
-        if key == "lan.lobby":
-            return "{joined}/{total} {players}".format(**kwargs)
-        return translate(key, **kwargs)
-
-    monkeypatch.setattr(lan, "t", lobby_strings)
-    host_console = HostConsole(file=StringIO(), width=100)
-    with ThreadPoolExecutor(max_workers=1) as executor, ExitStack() as clients:
-        hosting = executor.submit(lan.host_room, host_console, GameConfig(is_sanma=True),
-                                  "房主", 0, AIDelay("test", 0))
-        try:
-            port_number = port.get(timeout=5)
-            first, joined = connect(clients, port_number, "房主")
-            assert joined == {"kind": "joined", "text": t("lan.joined", name="房主 (2)")}
-            _, joined = connect(clients, port_number, "牌友")
-            assert joined == {"kind": "joined", "text": t("lan.joined", name="牌友")}
-            assert result.empty()
-            _, full = connect(clients, port_number, "候补")
-            assert full == {"kind": "end", "text": t("lan.full")}
-
+            first.send("chat", text="还有谁？")
+            assert "还有谁？" in first.until("chat", lambda p: "还有谁？" in p["text"])["text"]
+            inputs.put("/收到")
+            first.until("chat", lambda p: "收到" in p["text"])
             first.close()
-            # Give the lobby a chance to process the departure before starting.
-            while "房主 (2)" in remaining.get(timeout=5):
-                pass
-        finally:
-            start.set()
-        hosting.result(timeout=5)
+            next_turn.get(timeout=3)
 
-    assert result.get_nowait() == ([1], ["房主", "牌友", t("ai.name_a")])
+            stranger = clients.enter_context(Client(port, "牌友", token="invalid"))
+            assert stranger.until("end")["text"] == t("lan.room_gone")
+            resumed = clients.enter_context(Client(port, token=token))
+            assert resumed.until("joined")["text"] == t("lan.resumed", name="牌友")
+            restored = resumed.until("output", lambda packet: packet["clear"])
+            board = Text.from_ansi(restored["text"]).plain
+            assert f"[{tiles['guest'].name}]" in board
+            assert f"[{tiles['host'].name}]" not in board
+
+            inputs.put("1")
+            current = resumed.until("prompt")
+            resumed.send("input", text="99", id=prompt["id"])
+            resumed.send("input", text="1", id=current["id"])
+            resumed.until("end")
+            host.result(timeout=3)
+        finally:
+            # Ensure failed assertions cannot leave the host waiting on stdin.
+            if not host.done():
+                inputs.put("1")
+    assert t("lan.takeover", player="牌友") in console.file.getvalue()
 
 
 def test_lan_address_ignores_vpn_benchmark_address(monkeypatch):
@@ -162,3 +184,48 @@ def test_lan_address_ignores_vpn_benchmark_address(monkeypatch):
         (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("192.168.1.22", 0)),
     ])
     assert lan._lan_address() == "192.168.1.22"
+
+
+def test_client_remembers_room_and_automatically_reconnects(monkeypatch, tmp_path):
+    room_file = tmp_path / "last-room.json"
+    monkeypatch.setattr(lan, "LAST_ROOM", room_file)
+    monkeypatch.setattr(lan.time, "sleep", lambda seconds: None)
+    console = Console(file=StringIO(), width=100)
+
+    class IdleInput:
+        def __init__(self, console):
+            pass
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(lan, "TerminalInput", IdleInput)
+
+    def handshake(listener, expected_token):
+        sock, _ = listener.accept()
+        sock.settimeout(3)
+        with lan.Connection(sock) as connection:
+            packets = connection.read_ready()
+            while not packets:
+                packets = connection.read_ready()
+            assert packets[0]["token"] == expected_token
+            connection.send("joined", text="connected", token="seat-token")
+            if expected_token:
+                connection.send("end")
+
+    with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as executor:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(3)
+        port = listener.getsockname()[1]
+
+        def server():
+            handshake(listener, None)
+            handshake(listener, "seat-token")
+
+        host = executor.submit(server)
+        lan.join_room(console, "127.0.0.1", port, "牌友")
+        host.result(timeout=3)
+
+    assert t("lan.retry", n=1) in console.file.getvalue()
+    assert not room_file.exists()

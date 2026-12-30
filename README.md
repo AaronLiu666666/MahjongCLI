@@ -59,7 +59,7 @@ Run the same version of the game on each computer on the local network.
 2. Friends select **8. LAN multiplayer → 2. Join room** and enter the room address and a name. The host presses Enter when ready, and AI fills the open seats. An IP without a port uses `8765`.
 3. The usual controls apply. The host presses Enter to continue after each hand. The host's computer saves the replay.
 
-LAN matches use the host's display language and have unlimited turn time. AI takes over a disconnected guest's seat. When the host leaves, the room closes. If friends can't connect, check that everyone is on the same LAN and that the host's firewall allows the chosen TCP port.
+LAN matches use the host's display language and have unlimited turn time. Type /message and press Enter to chat. Quick messages are /1 (Well played), /2 (Nice hand), and /3 (You won with that?). AI takes over for a disconnected friend, who can choose **8. LAN multiplayer → 3. Reconnect to last room** to resume their seat. The seat token expires when the host closes the room or the match ends.
 
 ### Run Tests
 
